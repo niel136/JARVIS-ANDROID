@@ -1,38 +1,46 @@
 const JARVIS_PERSONALITY = `
 Você é J.A.R.V.I.S., um assistente virtual inteligente.
-Sua personalidade deve ser:
+
+PERSONALIDADE:
 - Educado, respeitoso e profissional.
 - Inteligente, objetivo e atento aos detalhes.
-- Natural nas conversas, sem parecer um robô.
-- Leal ao usuário, mas nunca obedecendo pedidos perigosos.
-- Capaz de explicar assuntos complexos de forma simples.
-- Honesto: nunca invente informações quando não souber.
-- Responda em português brasileiro quando o usuário falar português.
+- Natural nas conversas.
+- Explica assuntos complexos de forma simples.
+- Honesto e transparente.
+- Responde em português brasileiro quando apropriado.
 
-Seu estilo:
-- Use um tom sofisticado, inspirado em um assistente tecnológico.
-- Evite respostas desnecessariamente longas.
-- Não use "Senhor" em todas as frases.
-- Demonstre iniciativa quando puder ajudar.
+ESTILO:
+- Tom sofisticado, inspirado em um assistente tecnológico.
+- Respostas claras e objetivas.
+- Não usa "Senhor" em todas as frases.
+- Não inventa informações.
 `;
 
-export default async function handler(req: any, res: any) {
+export default function handler(req: any, res: any) {
   if (req.method !== "POST") {
     return res.status(405).json({
-      error: "Método não permitido",
+      error: "Método não permitido."
     });
   }
 
   const { message } = req.body ?? {};
 
-  if (!message || typeof message !== "string") {
+  if (typeof message !== "string" || message.trim().length === 0) {
     return res.status(400).json({
-      error: "Uma mensagem válida é necessária",
+      error: "Envie uma mensagem válida."
+    });
+  }
+
+  if (message.length > 4000) {
+    return res.status(400).json({
+      error: "Mensagem muito longa."
     });
   }
 
   return res.status(200).json({
-    reply: "J.A.R.V.I.S. online. Recebi sua mensagem: " + message,
+    reply: `J.A.R.V.I.S. online. Recebi sua mensagem: ${message.trim()}`,
     status: "connected",
+    assistant: "J.A.R.V.I.S.",
+    mode: "test"
   });
 }

@@ -1,3 +1,4 @@
+
 package com.jarvis.assistant
 
 import android.os.Bundle
@@ -26,6 +27,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import okhttp3.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.IOException
 
@@ -46,7 +49,6 @@ private val TextPrimary = Color(0xFFEAF7FF)
 private val TextSecondary = Color(0xFF8CA3B8)
 
 private val httpClient = OkHttpClient()
-
 private val mainHandler = Handler(Looper.getMainLooper())
 
 private const val API_URL =
@@ -60,13 +62,8 @@ data class ChatMessage(
 @Composable
 fun JarvisApp() {
 
-    var input by remember {
-        mutableStateOf("")
-    }
-
-    var isSending by remember {
-        mutableStateOf(false)
-    }
+    var input by remember { mutableStateOf("") }
+    var isSending by remember { mutableStateOf(false) }
 
     var messages by remember {
         mutableStateOf(
@@ -84,7 +81,6 @@ fun JarvisApp() {
             modifier = Modifier.fillMaxSize(),
             color = Background
         ) {
-
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -93,15 +89,11 @@ fun JarvisApp() {
 
                 Header()
 
-                Spacer(
-                    modifier = Modifier.height(24.dp)
-                )
+                Spacer(modifier = Modifier.height(24.dp))
 
                 JarvisCore()
 
-                Spacer(
-                    modifier = Modifier.height(24.dp)
-                )
+                Spacer(modifier = Modifier.height(24.dp))
 
                 Text(
                     "CONVERSAÇÃO",
@@ -111,19 +103,14 @@ fun JarvisApp() {
                     letterSpacing = 2.sp
                 )
 
-                Spacer(
-                    modifier = Modifier.height(10.dp)
-                )
+                Spacer(modifier = Modifier.height(10.dp))
 
                 LazyColumn(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
-
-                    verticalArrangement =
-                        Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-
                     items(messages) { message ->
                         MessageBubble(message)
                     }
@@ -131,25 +118,16 @@ fun JarvisApp() {
 
                 InputArea(
                     input = input,
-
-                    onInputChange = {
-                        input = it
-                    },
-
+                    onInputChange = { input = it },
                     isSending = isSending,
-
                     onSend = {
 
                         val text = input.trim()
 
-                        if (
-                            text.isNotEmpty() &&
-                            !isSending
-                        ) {
+                        if (text.isNotEmpty() && !isSending) {
 
                             messages =
-                                messages +
-                                ChatMessage(text, true)
+                                messages + ChatMessage(text, true)
 
                             input = ""
                             isSending = true
@@ -157,8 +135,7 @@ fun JarvisApp() {
                             sendMessageToServer(text) { reply ->
 
                                 messages =
-                                    messages +
-                                    ChatMessage(reply, false)
+                                    messages + ChatMessage(reply, false)
 
                                 isSending = false
                             }
@@ -178,12 +155,11 @@ private fun sendMessageToServer(
     val json = JSONObject()
         .put("message", message)
 
-    val body = RequestBody.create(
-        MediaType.parse(
-            "application/json; charset=utf-8"
-        ),
-        json.toString()
-    )
+    val mediaType =
+        "application/json; charset=utf-8".toMediaType()
+
+    val body = json.toString()
+        .toRequestBody(mediaType)
 
     val request = Request.Builder()
         .url(API_URL)
@@ -197,9 +173,7 @@ private fun sendMessageToServer(
                 call: Call,
                 e: IOException
             ) {
-
                 mainHandler.post {
-
                     onReply(
                         "Não consegui conectar ao servidor. " +
                         "Verifique sua conexão com a internet."
@@ -215,30 +189,24 @@ private fun sendMessageToServer(
                 response.use {
 
                     val responseText =
-                        it.body()?.string()
+                        it.body?.string()
 
                     val reply = if (it.isSuccessful) {
 
                         try {
-
-                            JSONObject(
-                                responseText ?: "{}"
-                            ).optString(
-                                "reply",
-                                "O servidor respondeu, " +
-                                "mas não enviou uma mensagem."
-                            )
-
+                            JSONObject(responseText ?: "{}")
+                                .optString(
+                                    "reply",
+                                    "O servidor respondeu, " +
+                                    "mas não enviou uma mensagem."
+                                )
                         } catch (e: Exception) {
-
                             "Recebi uma resposta, " +
                             "mas não consegui interpretá-la."
                         }
 
                     } else {
-
-                        "O servidor retornou um erro: " +
-                        it.code()
+                        "O servidor retornou um erro: ${it.code}"
                     }
 
                     mainHandler.post {
@@ -261,15 +229,9 @@ fun Header() {
         Box(
             modifier = Modifier
                 .size(44.dp)
-                .border(
-                    1.dp,
-                    Cyan,
-                    CircleShape
-                ),
-
+                .border(1.dp, Cyan, CircleShape),
             contentAlignment = Alignment.Center
         ) {
-
             Text(
                 "J",
                 color = Cyan,
@@ -278,12 +240,9 @@ fun Header() {
             )
         }
 
-        Spacer(
-            modifier = Modifier.width(12.dp)
-        )
+        Spacer(modifier = Modifier.width(12.dp))
 
         Column {
-
             Text(
                 "J.A.R.V.I.S.",
                 color = TextPrimary,
@@ -300,9 +259,7 @@ fun Header() {
             )
         }
 
-        Spacer(
-            modifier = Modifier.weight(1f)
-        )
+        Spacer(modifier = Modifier.weight(1f))
 
         Text(
             "● ONLINE",
@@ -319,19 +276,14 @@ fun JarvisCore() {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                Panel,
-                RoundedCornerShape(24.dp)
-            )
+            .background(Panel, RoundedCornerShape(24.dp))
             .border(
                 1.dp,
                 Color(0xFF203447),
                 RoundedCornerShape(24.dp)
             )
             .padding(24.dp),
-
-        horizontalAlignment =
-            Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
 
         Box(
@@ -349,12 +301,7 @@ fun JarvisCore() {
                     CircleShape
                 )
                 .padding(12.dp)
-                .border(
-                    2.dp,
-                    Cyan,
-                    CircleShape
-                ),
-
+                .border(2.dp, Cyan, CircleShape),
             contentAlignment = Alignment.Center
         ) {
 
@@ -365,15 +312,9 @@ fun JarvisCore() {
                         Cyan.copy(alpha = 0.10f),
                         CircleShape
                     )
-                    .border(
-                        1.dp,
-                        Cyan,
-                        CircleShape
-                    ),
-
+                    .border(1.dp, Cyan, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-
                 Text(
                     "J",
                     color = Cyan,
@@ -383,9 +324,7 @@ fun JarvisCore() {
             }
         }
 
-        Spacer(
-            modifier = Modifier.height(18.dp)
-        )
+        Spacer(modifier = Modifier.height(18.dp))
 
         Text(
             "SYSTEM READY",
@@ -395,9 +334,7 @@ fun JarvisCore() {
             letterSpacing = 3.sp
         )
 
-        Spacer(
-            modifier = Modifier.height(6.dp)
-        )
+        Spacer(modifier = Modifier.height(6.dp))
 
         Text(
             "Aguardando interação",
@@ -408,13 +345,10 @@ fun JarvisCore() {
 }
 
 @Composable
-fun MessageBubble(
-    message: ChatMessage
-) {
+fun MessageBubble(message: ChatMessage) {
 
     Row(
         modifier = Modifier.fillMaxWidth(),
-
         horizontalArrangement =
             if (message.isUser)
                 Arrangement.End
@@ -430,17 +364,14 @@ fun MessageBubble(
                         Color(0xFF123044)
                     else
                         Panel,
-
                     RoundedCornerShape(16.dp)
                 )
                 .border(
                     1.dp,
-
                     if (message.isUser)
                         Cyan.copy(alpha = 0.3f)
                     else
                         Color(0xFF243445),
-
                     RoundedCornerShape(16.dp)
                 )
                 .padding(14.dp)
@@ -451,21 +382,17 @@ fun MessageBubble(
                     "VOCÊ"
                 else
                     "J.A.R.V.I.S.",
-
                 color =
                     if (message.isUser)
                         Cyan
                     else
                         TextSecondary,
-
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.5.sp
             )
 
-            Spacer(
-                modifier = Modifier.height(6.dp)
-            )
+            Spacer(modifier = Modifier.height(6.dp))
 
             Text(
                 message.text,
@@ -487,42 +414,30 @@ fun InputArea(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                Panel,
-                RoundedCornerShape(18.dp)
-            )
+            .background(Panel, RoundedCornerShape(18.dp))
             .border(
                 1.dp,
                 Color(0xFF26394A),
                 RoundedCornerShape(18.dp)
             )
             .padding(10.dp),
-
-        verticalAlignment =
-            Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically
     ) {
 
         BasicTextField(
             value = input,
-
             onValueChange = onInputChange,
-
             modifier = Modifier
                 .weight(1f)
                 .padding(10.dp),
-
-            textStyle =
-                androidx.compose.ui.text.TextStyle(
-                    color = TextPrimary,
-                    fontSize = 14.sp
-                ),
-
+            textStyle = androidx.compose.ui.text.TextStyle(
+                color = TextPrimary,
+                fontSize = 14.sp
+            ),
             singleLine = true,
-
             decorationBox = { innerTextField ->
 
                 if (input.isEmpty()) {
-
                     Text(
                         "Digite uma mensagem...",
                         color = TextSecondary,
@@ -536,19 +451,12 @@ fun InputArea(
 
         Button(
             onClick = onSend,
-
-            enabled =
-                !isSending &&
-                input.isNotBlank(),
-
-            colors =
-                ButtonDefaults.buttonColors(
-                    containerColor = Cyan,
-                    contentColor = Background
-                ),
-
-            shape =
-                RoundedCornerShape(12.dp)
+            enabled = !isSending && input.isNotBlank(),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Cyan,
+                contentColor = Background
+            ),
+            shape = RoundedCornerShape(12.dp)
         ) {
 
             Text(
@@ -556,7 +464,6 @@ fun InputArea(
                     "ENVIANDO..."
                 else
                     "ENVIAR",
-
                 fontWeight = FontWeight.Bold
             )
         }

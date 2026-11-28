@@ -41,7 +41,9 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { JarvisApp() }
+        setContent {
+            JarvisApp()
+        }
     }
 }
 
@@ -57,7 +59,10 @@ private val mainHandler = Handler(Looper.getMainLooper())
 private const val API_URL =
     "https://jarvis-android-rho.vercel.app/api/chat"
 
-data class ChatMessage(val text: String, val isUser: Boolean)
+data class ChatMessage(
+    val text: String,
+    val isUser: Boolean
+)
 
 @Composable
 fun JarvisApp() {
@@ -75,7 +80,7 @@ fun JarvisApp() {
                     false
                 )
             )
-        }
+        )
     }
 
     var speechRecognizer by remember {
@@ -84,6 +89,10 @@ fun JarvisApp() {
 
     var textToSpeech by remember {
         mutableStateOf<TextToSpeech?>(null)
+    }
+
+    var startRecognizerAction by remember {
+        mutableStateOf<(() -> Unit)?>(null)
     }
 
     val latestSendMessage by rememberUpdatedState<(String) -> Unit> { text ->
@@ -95,6 +104,7 @@ fun JarvisApp() {
             sendMessageToServer(text) { reply ->
                 messages = messages + ChatMessage(reply, false)
                 isSending = false
+
                 textToSpeech?.speak(
                     reply,
                     TextToSpeech.QUEUE_FLUSH,
@@ -110,96 +120,97 @@ fun JarvisApp() {
             ActivityResultContracts.RequestPermission()
         ) { granted ->
             if (granted) {
-                startListening()
+                startRecognizerAction?.invoke()
+            } else {
+                messages = messages + ChatMessage(
+                    "A permissão do microfone foi negada.",
+                    false
+                )
             }
         }
-
-    fun startListening() {
-        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            messages = messages + ChatMessage(
-                "O reconhecimento de voz não está disponível neste aparelho.",
-                false
-            )
-            return
-        }
-
-        if (
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.RECORD_AUDIO
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-            return
-        }
-
-        speechRecognizer?.destroy()
-
-        val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
-        speechRecognizer = recognizer
-
-        recognizer.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {
-                isListening = true
-            }
-
-            override fun onBeginningOfSpeech() {
-                isListening = true
-            }
-
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {
-                isListening = false
-            }
-
-            override fun onError(error: Int) {
-                isListening = false
-            }
-
-            override fun onResults(results: Bundle?) {
-                isListening = false
-
-                val spokenText = results
-                    ?.getStringArrayList(
-                        SpeechRecognizer.RESULTS_RECOGNITION
-                    )
-                    ?.firstOrNull()
-
-                if (!spokenText.isNullOrBlank()) {
-                    latestSendMessage(spokenText)
-                }
-            }
-
-            override fun onPartialResults(partialResults: Bundle?) {}
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-        })
-
-        val intent = Intent(
-            RecognizerIntent.ACTION_RECOGNIZE_SPEECH
-        ).apply {
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-            )
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE,
-                "pt-BR"
-            )
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE,
-                "pt-BR"
-            )
-            putExtra(
-                RecognizerIntent.EXTRA_PROMPT,
-                "Fale com o J.A.R.V.I.S."
-            )
-        }
-
-        recognizer.startListening(intent)
-    }
 
     DisposableEffect(context) {
+        if (SpeechRecognizer.isRecognitionAvailable(context)) {
+            val recognizer =
+                SpeechRecognizer.createSpeechRecognizer(context)
+
+            speechRecognizer = recognizer
+
+            recognizer.setRecognitionListener(
+                object : RecognitionListener {
+
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        isListening = true
+                    }
+
+                    override fun onBeginningOfSpeech() {
+                        isListening = true
+                    }
+
+                    override fun onRmsChanged(rmsdB: Float) {}
+
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+
+                    override fun onEndOfSpeech() {
+                        isListening = false
+                    }
+
+                    override fun onError(error: Int) {
+                        isListening = false
+                    }
+
+                    override fun onResults(results: Bundle?) {
+                        isListening = false
+
+                        val spokenText = results
+                            ?.getStringArrayList(
+                                SpeechRecognizer.RESULTS_RECOGNITION
+                            )
+                            ?.firstOrNull()
+
+                        if (!spokenText.isNullOrBlank()) {
+                            latestSendMessage(spokenText)
+                        }
+                    }
+
+                    override fun onPartialResults(
+                        partialResults: Bundle?
+                    ) {}
+
+                    override fun onEvent(
+                        eventType: Int,
+                        params: Bundle?
+                    ) {}
+                }
+            )
+
+            startRecognizerAction = {
+                val intent = Intent(
+                    RecognizerIntent.ACTION_RECOGNIZE_SPEECH
+                ).apply {
+                    putExtra(
+                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                    )
+                    putExtra(
+                        RecognizerIntent.EXTRA_LANGUAGE,
+                        "pt-BR"
+                    )
+                    putExtra(
+                        RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE,
+                        "pt-BR"
+                    )
+                    putExtra(
+                        RecognizerIntent.EXTRA_PROMPT,
+                        "Fale com o J.A.R.V.I.S."
+                    )
+                }
+
+                isListening = true
+                recognizer.startListening(intent)
+            }
+        }
+
         textToSpeech = TextToSpeech(context) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 textToSpeech?.language = Locale("pt", "BR")
@@ -207,9 +218,12 @@ fun JarvisApp() {
         }
 
         onDispose {
+            startRecognizerAction = null
             speechRecognizer?.destroy()
+            speechRecognizer = null
             textToSpeech?.stop()
             textToSpeech?.shutdown()
+            textToSpeech = null
         }
     }
 
@@ -261,7 +275,25 @@ fun JarvisApp() {
                         latestSendMessage(input.trim())
                     },
                     onMic = {
-                        startListening()
+                        if (
+                            speechRecognizer == null
+                        ) {
+                            messages = messages + ChatMessage(
+                                "Reconhecimento de voz indisponível neste aparelho.",
+                                false
+                            )
+                        } else if (
+                            ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.RECORD_AUDIO
+                            ) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            permissionLauncher.launch(
+                                Manifest.permission.RECORD_AUDIO
+                            )
+                        } else {
+                            startRecognizerAction?.invoke()
+                        }
                     }
                 )
             }
@@ -282,43 +314,49 @@ private fun sendMessageToServer(
         .post(body)
         .build()
 
-    httpClient.newCall(request).enqueue(object : Callback {
-        override fun onFailure(call: Call, e: IOException) {
-            mainHandler.post {
-                onReply(
-                    "Não consegui conectar ao servidor. " +
-                    "Verifique sua conexão com a internet."
-                )
-            }
-        }
+    httpClient.newCall(request).enqueue(
+        object : Callback {
 
-        override fun onResponse(
-            call: Call,
-            response: Response
-        ) {
-            response.use {
-                val responseText = it.body?.string()
-
-                val reply = if (it.isSuccessful) {
-                    try {
-                        JSONObject(responseText ?: "{}")
-                            .optString(
-                                "reply",
-                                "O servidor respondeu sem mensagem."
-                            )
-                    } catch (e: Exception) {
-                        "Recebi uma resposta, mas não consegui interpretá-la."
-                    }
-                } else {
-                    "O servidor retornou um erro: ${it.code}"
-                }
-
+            override fun onFailure(
+                call: Call,
+                e: IOException
+            ) {
                 mainHandler.post {
-                    onReply(reply)
+                    onReply(
+                        "Não consegui conectar ao servidor. " +
+                        "Verifique sua conexão com a internet."
+                    )
+                }
+            }
+
+            override fun onResponse(
+                call: Call,
+                response: Response
+            ) {
+                response.use {
+                    val responseText = it.body?.string()
+
+                    val reply = if (it.isSuccessful) {
+                        try {
+                            JSONObject(responseText ?: "{}")
+                                .optString(
+                                    "reply",
+                                    "O servidor respondeu sem mensagem."
+                                )
+                        } catch (e: Exception) {
+                            "Recebi uma resposta, mas não consegui interpretá-la."
+                        }
+                    } else {
+                        "O servidor retornou um erro: ${it.code}"
+                    }
+
+                    mainHandler.post {
+                        onReply(reply)
+                    }
                 }
             }
         }
-    })
+    )
 }
 
 @Composable
@@ -573,4 +611,4 @@ fun InputArea(
             )
         }
     }
-}l
+}

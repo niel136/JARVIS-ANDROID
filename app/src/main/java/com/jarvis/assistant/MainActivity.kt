@@ -1,11 +1,20 @@
-
 package com.jarvis.assistant
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -14,11 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,14 +36,12 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.IOException
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        setContent {
-            JarvisApp()
-        }
+        setContent { JarvisApp() }
     }
 }
 
@@ -54,26 +57,160 @@ private val mainHandler = Handler(Looper.getMainLooper())
 private const val API_URL =
     "https://jarvis-android-rho.vercel.app/api/chat"
 
-data class ChatMessage(
-    val text: String,
-    val isUser: Boolean
-)
+data class ChatMessage(val text: String, val isUser: Boolean)
 
 @Composable
 fun JarvisApp() {
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     var input by remember { mutableStateOf("") }
     var isSending by remember { mutableStateOf(false) }
+    var isListening by remember { mutableStateOf(false) }
 
     var messages by remember {
         mutableStateOf(
             listOf(
                 ChatMessage(
-                    "Sistema inicializado. Interface J.A.R.V.I.S. pronta.",
+                    "Sistema inicializado. J.A.R.V.I.S. pronto.",
                     false
                 )
             )
-        )
+        }
+    }
+
+    var speechRecognizer by remember {
+        mutableStateOf<SpeechRecognizer?>(null)
+    }
+
+    var textToSpeech by remember {
+        mutableStateOf<TextToSpeech?>(null)
+    }
+
+    val latestSendMessage by rememberUpdatedState<(String) -> Unit> { text ->
+        if (text.isNotBlank() && !isSending) {
+            messages = messages + ChatMessage(text, true)
+            input = ""
+            isSending = true
+
+            sendMessageToServer(text) { reply ->
+                messages = messages + ChatMessage(reply, false)
+                isSending = false
+                textToSpeech?.speak(
+                    reply,
+                    TextToSpeech.QUEUE_FLUSH,
+                    null,
+                    "jarvis_reply"
+                )
+            }
+        }
+    }
+
+    val permissionLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            if (granted) {
+                startListening()
+            }
+        }
+
+    fun startListening() {
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            messages = messages + ChatMessage(
+                "O reconhecimento de voz não está disponível neste aparelho.",
+                false
+            )
+            return
+        }
+
+        if (
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+
+        speechRecognizer?.destroy()
+
+        val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+        speechRecognizer = recognizer
+
+        recognizer.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {
+                isListening = true
+            }
+
+            override fun onBeginningOfSpeech() {
+                isListening = true
+            }
+
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {
+                isListening = false
+            }
+
+            override fun onError(error: Int) {
+                isListening = false
+            }
+
+            override fun onResults(results: Bundle?) {
+                isListening = false
+
+                val spokenText = results
+                    ?.getStringArrayList(
+                        SpeechRecognizer.RESULTS_RECOGNITION
+                    )
+                    ?.firstOrNull()
+
+                if (!spokenText.isNullOrBlank()) {
+                    latestSendMessage(spokenText)
+                }
+            }
+
+            override fun onPartialResults(partialResults: Bundle?) {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+
+        val intent = Intent(
+            RecognizerIntent.ACTION_RECOGNIZE_SPEECH
+        ).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE,
+                "pt-BR"
+            )
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE,
+                "pt-BR"
+            )
+            putExtra(
+                RecognizerIntent.EXTRA_PROMPT,
+                "Fale com o J.A.R.V.I.S."
+            )
+        }
+
+        recognizer.startListening(intent)
+    }
+
+    DisposableEffect(context) {
+        textToSpeech = TextToSpeech(context) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                textToSpeech?.language = Locale("pt", "BR")
+            }
+        }
+
+        onDispose {
+            speechRecognizer?.destroy()
+            textToSpeech?.stop()
+            textToSpeech?.shutdown()
+        }
     }
 
     MaterialTheme {
@@ -86,14 +223,13 @@ fun JarvisApp() {
                     .fillMaxSize()
                     .padding(20.dp)
             ) {
-
                 Header()
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
-                JarvisCore()
+                JarvisCore(isListening)
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
                 Text(
                     "CONVERSAÇÃO",
@@ -120,26 +256,12 @@ fun JarvisApp() {
                     input = input,
                     onInputChange = { input = it },
                     isSending = isSending,
+                    isListening = isListening,
                     onSend = {
-
-                        val text = input.trim()
-
-                        if (text.isNotEmpty() && !isSending) {
-
-                            messages =
-                                messages + ChatMessage(text, true)
-
-                            input = ""
-                            isSending = true
-
-                            sendMessageToServer(text) { reply ->
-
-                                messages =
-                                    messages + ChatMessage(reply, false)
-
-                                isSending = false
-                            }
-                        }
+                        latestSendMessage(input.trim())
+                    },
+                    onMic = {
+                        startListening()
                     }
                 )
             }
@@ -151,81 +273,60 @@ private fun sendMessageToServer(
     message: String,
     onReply: (String) -> Unit
 ) {
-
-    val json = JSONObject()
-        .put("message", message)
-
-    val mediaType =
-        "application/json; charset=utf-8".toMediaType()
-
-    val body = json.toString()
-        .toRequestBody(mediaType)
+    val json = JSONObject().put("message", message)
+    val mediaType = "application/json; charset=utf-8".toMediaType()
+    val body = json.toString().toRequestBody(mediaType)
 
     val request = Request.Builder()
         .url(API_URL)
         .post(body)
         .build()
 
-    httpClient.newCall(request).enqueue(
-        object : Callback {
-
-            override fun onFailure(
-                call: Call,
-                e: IOException
-            ) {
-                mainHandler.post {
-                    onReply(
-                        "Não consegui conectar ao servidor. " +
-                        "Verifique sua conexão com a internet."
-                    )
-                }
+    httpClient.newCall(request).enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) {
+            mainHandler.post {
+                onReply(
+                    "Não consegui conectar ao servidor. " +
+                    "Verifique sua conexão com a internet."
+                )
             }
+        }
 
-            override fun onResponse(
-                call: Call,
-                response: Response
-            ) {
+        override fun onResponse(
+            call: Call,
+            response: Response
+        ) {
+            response.use {
+                val responseText = it.body?.string()
 
-                response.use {
-
-                    val responseText =
-                        it.body?.string()
-
-                    val reply = if (it.isSuccessful) {
-
-                        try {
-                            JSONObject(responseText ?: "{}")
-                                .optString(
-                                    "reply",
-                                    "O servidor respondeu, " +
-                                    "mas não enviou uma mensagem."
-                                )
-                        } catch (e: Exception) {
-                            "Recebi uma resposta, " +
-                            "mas não consegui interpretá-la."
-                        }
-
-                    } else {
-                        "O servidor retornou um erro: ${it.code}"
+                val reply = if (it.isSuccessful) {
+                    try {
+                        JSONObject(responseText ?: "{}")
+                            .optString(
+                                "reply",
+                                "O servidor respondeu sem mensagem."
+                            )
+                    } catch (e: Exception) {
+                        "Recebi uma resposta, mas não consegui interpretá-la."
                     }
+                } else {
+                    "O servidor retornou um erro: ${it.code}"
+                }
 
-                    mainHandler.post {
-                        onReply(reply)
-                    }
+                mainHandler.post {
+                    onReply(reply)
                 }
             }
         }
-    )
+    })
 }
 
 @Composable
 fun Header() {
-
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
-
         Box(
             modifier = Modifier
                 .size(44.dp)
@@ -271,8 +372,7 @@ fun Header() {
 }
 
 @Composable
-fun JarvisCore() {
-
+fun JarvisCore(isListening: Boolean) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -285,7 +385,6 @@ fun JarvisCore() {
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-
         Box(
             modifier = Modifier
                 .size(170.dp)
@@ -304,7 +403,6 @@ fun JarvisCore() {
                 .border(2.dp, Cyan, CircleShape),
             contentAlignment = Alignment.Center
         ) {
-
             Box(
                 modifier = Modifier
                     .size(80.dp)
@@ -316,9 +414,9 @@ fun JarvisCore() {
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    "J",
+                    if (isListening) "•••" else "J",
                     color = Cyan,
-                    fontSize = 44.sp,
+                    fontSize = if (isListening) 32.sp else 44.sp,
                     fontWeight = FontWeight.Light
                 )
             }
@@ -327,7 +425,7 @@ fun JarvisCore() {
         Spacer(modifier = Modifier.height(18.dp))
 
         Text(
-            "SYSTEM READY",
+            if (isListening) "OUVINDO..." else "SYSTEM READY",
             color = Cyan,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
@@ -337,7 +435,10 @@ fun JarvisCore() {
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
-            "Aguardando interação",
+            if (isListening)
+                "Fale agora"
+            else
+                "Toque no microfone para falar",
             color = TextSecondary,
             fontSize = 12.sp
         )
@@ -346,16 +447,13 @@ fun JarvisCore() {
 
 @Composable
 fun MessageBubble(message: ChatMessage) {
-
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement =
-            if (message.isUser)
-                Arrangement.End
-            else
-                Arrangement.Start
+        horizontalArrangement = if (message.isUser)
+            Arrangement.End
+        else
+            Arrangement.Start
     ) {
-
         Column(
             modifier = Modifier
                 .widthIn(max = 300.dp)
@@ -376,17 +474,9 @@ fun MessageBubble(message: ChatMessage) {
                 )
                 .padding(14.dp)
         ) {
-
             Text(
-                if (message.isUser)
-                    "VOCÊ"
-                else
-                    "J.A.R.V.I.S.",
-                color =
-                    if (message.isUser)
-                        Cyan
-                    else
-                        TextSecondary,
+                if (message.isUser) "VOCÊ" else "J.A.R.V.I.S.",
+                color = if (message.isUser) Cyan else TextSecondary,
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.5.sp
@@ -408,9 +498,10 @@ fun InputArea(
     input: String,
     onInputChange: (String) -> Unit,
     isSending: Boolean,
-    onSend: () -> Unit
+    isListening: Boolean,
+    onSend: () -> Unit,
+    onMic: () -> Unit
 ) {
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -420,10 +511,9 @@ fun InputArea(
                 Color(0xFF26394A),
                 RoundedCornerShape(18.dp)
             )
-            .padding(10.dp),
+            .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-
         BasicTextField(
             value = input,
             onValueChange = onInputChange,
@@ -436,18 +526,37 @@ fun InputArea(
             ),
             singleLine = true,
             decorationBox = { innerTextField ->
-
                 if (input.isEmpty()) {
                     Text(
-                        "Digite uma mensagem...",
+                        "Digite ou fale...",
                         color = TextSecondary,
                         fontSize = 14.sp
                     )
                 }
-
                 innerTextField()
             }
         )
+
+        Button(
+            onClick = onMic,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (isListening)
+                    Color(0xFFFF4545)
+                else
+                    Color(0xFF163344),
+                contentColor = Color.White
+            ),
+            shape = CircleShape,
+            contentPadding = PaddingValues(0.dp),
+            modifier = Modifier.size(48.dp)
+        ) {
+            Text(
+                if (isListening) "■" else "🎙",
+                fontSize = 18.sp
+            )
+        }
+
+        Spacer(modifier = Modifier.width(6.dp))
 
         Button(
             onClick = onSend,
@@ -458,14 +567,10 @@ fun InputArea(
             ),
             shape = RoundedCornerShape(12.dp)
         ) {
-
             Text(
-                if (isSending)
-                    "ENVIANDO..."
-                else
-                    "ENVIAR",
+                if (isSending) "..." else "ENVIAR",
                 fontWeight = FontWeight.Bold
             )
         }
     }
-}
+}l
